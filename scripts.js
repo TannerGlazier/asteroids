@@ -11,7 +11,9 @@
     lives: $('lives-value'), status: $('status-value'), warp: $('warp-value'),
     overlay: $('game-overlay'), eyebrow: $('overlay-eyebrow'), title: $('overlay-title'),
     description: $('overlay-description'), start: $('start-button'), pause: $('pause-button'),
-    sound: $('sound-button'), fullscreen: $('fullscreen-button'), announce: $('game-announcement')
+    sound: $('sound-button'), fullscreen: $('fullscreen-button'), announce: $('game-announcement'),
+    upgrades: $('upgrade-list'), effects: $('effect-list'), pickup: $('pickup-message'),
+    drops: $('drops-value'), catalog: $('powerup-catalog')
   };
   const WIDTH = 1000;
   const HEIGHT = 620;
@@ -20,6 +22,20 @@
   const ORANGE = '#ff784f';
   const WHITE = '#e9e7df';
   const STORAGE_KEY = 'asteroids-best-v1';
+  // One icon definition is shared by the canvas, HUD, and field guide.
+  const POWERUPS = {
+    dual: { name: 'Twin lasers', kind: 'permanent', cap: 4, path: 'M7 20V4m-3 4 3-4 3 4m7 12V4m-3 4 3-4 3 4', description: 'Adds one parallel laser per direction. Stacks to 5 lanes; combines with spread shot.' },
+    spread: { name: 'Spread shot', kind: 'permanent', cap: 3, path: 'M12 21V3m-3 3 3-3 3 3M9 18 3 6m0 5V6h5m7 12 6-12m-5 0h5v5', description: 'Adds a diagonal pair at ±20°, then ±35°, then ±50°. Three stacks; works with twin lasers.' },
+    wingman: { name: 'Wingman', kind: 'permanent', cap: 6, path: 'm12 3 4 9-4-2-4 2Zm-7 9 4 9-4-2-4 2Zm14 0 4 9-4-2-4 2Z', description: 'Adds one invincible escort in a trailing V formation. Each fires forward with you. Up to 6 escorts.' },
+    rapid: { name: 'Rapid fire', kind: 'permanent', cap: 5, path: 'm13 2-9 12h7l-1 8 10-13h-8Z', description: 'Each stack adds 20% firing speed and two active volleys. Up to 5 stacks.' },
+    magnet: { name: 'Tractor field', kind: 'permanent', cap: 4, path: 'M5 3v10a7 7 0 0 0 14 0V3h-5v10a2 2 0 0 1-4 0V3Zm0 5h5m4 0h5', description: 'Pulls nearby pickups toward you. Each stack expands attraction by 50 units and strengthens the pull. Up to 4 stacks.' },
+    freeze: { name: 'Time freeze', kind: 'temporary', duration: 5, path: 'M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4m13 9-4 1 1 4M4 14l4 1-1 4m13-9-4-1 1-4', description: 'Freezes rocks, saucers, and enemy fire for 5 seconds. Your ship and lasers keep moving. Repeat pickups add time, up to 30 seconds.' },
+    glue: { name: 'Asteroid glue', kind: 'temporary', duration: 12, path: 'm2 8 4-4 6 2 1 6-5 4-5-2Zm10 1 5-2 5 4-1 6-6 3-4-4', description: 'Touching rocks stick and drift as clusters for 12 seconds. Destroyed rocks shed loose fragments. Repeat pickups add time, up to 30 seconds.' },
+    shield: { name: 'Shield', kind: 'temporary', path: 'm12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Zm-5 10 3 3 7-7', description: 'Absorbs one hit, then breaks. Every pickup adds one charge. Charges last until used, with a brief grace period after each hit.' },
+    bounty: { name: 'Double bounty', kind: 'temporary', duration: 12, path: 'M2 7c0-5 8-5 8 0 0 4-8 5-8 10h8m4-11 8 12m0-12-8 12', description: 'Doubles points from destroyed targets for 12 seconds. Repeat pickups add time, up to 30 seconds.' },
+    pulse: { name: 'Nova pulse', kind: 'temporary', path: 'm12 1 2 7 7-2-5 6 7 3-8 1-3 7-2-7-8-1 7-3-5-6 7 2Z', description: 'Instantly shatters one layer of every asteroid, destroys the saucer, and clears enemy bullets. Each pickup triggers a fresh pulse.' }
+  };
+  const PICKUP_COLORS = { permanent: '#8be5cb', temporary: '#d0a3ff' };
   const keys = new Set();
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const random = (min, max) => min + Math.random() * (max - min);
@@ -49,6 +65,18 @@
   let audioContext = null;
   let lastThrustSound = 0;
   let hudCache = '';
+  let upgrades = { dual: 0, spread: 0, wingman: 0, rapid: 0, magnet: 0 };
+  let effects = { freeze: 0, glue: 0, bounty: 0 };
+  let shieldCharges = 0;
+  let pickups = [];
+  let pickupSchedule = [];
+  let waveAge = 0;
+  let waveBreaks = 0;
+  let waveTargetBreaks = 28;
+  let dropsSpawned = 0;
+  let volleySequence = 0;
+  let powerupHUDCache = '';
+  let pickupToast = { text: '', ttl: 0, color: WHITE };
 
   try {
     const stored = Number(localStorage.getItem(STORAGE_KEY));
@@ -135,12 +163,217 @@
     ui.sound?.setAttribute('aria-pressed', String(soundEnabled));
   }
 
+  function powerupIcon(id) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', POWERUPS[id].path);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function buildPowerupCatalog() {
+    if (!ui.catalog) return;
+    for (const [id, powerup] of Object.entries(POWERUPS)) {
+      const card = document.createElement('article');
+      card.className = `powerup-card ${powerup.kind}`;
+      const icon = powerupIcon(id);
+      const content = document.createElement('div');
+      const heading = document.createElement('h3');
+      heading.textContent = powerup.name;
+      const kind = document.createElement('span');
+      kind.className = 'powerup-kind';
+      kind.textContent = powerup.kind === 'permanent' ? `RUN UPGRADE · ${powerup.cap} STACKS` : powerup.duration ? `${powerup.duration} SECOND EFFECT` : id === 'shield' ? 'ONE HIT PER CHARGE' : 'INSTANT EFFECT';
+      const description = document.createElement('p');
+      description.textContent = powerup.description;
+      content.append(heading, kind, description);
+      card.append(icon, content);
+      ui.catalog.appendChild(card);
+    }
+  }
+
+  function resetPowerups() {
+    upgrades = { dual: 0, spread: 0, wingman: 0, rapid: 0, magnet: 0 };
+    effects = { freeze: 0, glue: 0, bounty: 0 };
+    shieldCharges = 0;
+    pickups = [];
+    pickupSchedule = [];
+    dropsSpawned = 0;
+    volleySequence = 0;
+    pickupToast = { text: '', ttl: 0, color: WHITE };
+    powerupHUDCache = '';
+    setText(ui.pickup, 'Fly into a pickup to collect it. Each drop lasts 10 seconds.');
+  }
+
+  function wrappedDelta(from, to) {
+    return {
+      x: wrap(to.x - from.x + WIDTH / 2, WIDTH) - WIDTH / 2,
+      y: wrap(to.y - from.y + HEIGHT / 2, HEIGHT) - HEIGHT / 2
+    };
+  }
+
+  function notifyPickup(text, color) {
+    pickupToast = { text, color, ttl: 3 };
+    setText(ui.pickup, text);
+    announce(text);
+  }
+
+  function spawnPickup(requestedId) {
+    const available = Object.keys(POWERUPS).filter((id) => POWERUPS[id].kind !== 'permanent' || upgrades[id] < POWERUPS[id].cap);
+    const id = requestedId || available[Math.floor(random(0, available.length))];
+    if (!POWERUPS[id]) return;
+    let position = { x: random(90, WIDTH - 90), y: random(75, HEIGHT - 75) };
+    let bestClearance = -Infinity;
+    const hazards = [...asteroids, ...enemyBullets, ...(saucer ? [saucer] : [])];
+    // Try locations within a reasonable flight of the pilot before using the best available one.
+    for (let i = 0; i < 36; i++) {
+      const candidate = { x: random(90, WIDTH - 90), y: random(75, HEIGHT - 75) };
+      if (ship && (distanceSquared(candidate, ship) > 340 ** 2 || distanceSquared(candidate, ship) < 65 ** 2)) continue;
+      const clearance = Math.min(...hazards.map((body) => Math.sqrt(distanceSquared(candidate, body)) - (body.radius || 4)), ...pickups.map((pickup) => Math.sqrt(distanceSquared(candidate, pickup)) - 40));
+      if (clearance > bestClearance) { position = candidate; bestClearance = clearance; }
+      if (clearance > 100) break;
+    }
+    pickups.push({ ...position, id, vx: random(-9, 9), vy: random(-9, 9), ttl: 10, radius: 18 });
+    return pickups[pickups.length - 1];
+  }
+
+  function collectPowerup(id) {
+    const powerup = POWERUPS[id];
+    if (!powerup) return;
+    let detail;
+    if (powerup.kind === 'permanent') {
+      upgrades[id] = Math.min(powerup.cap, upgrades[id] + 1);
+      detail = `level ${upgrades[id]} / ${powerup.cap}`;
+    } else if (id === 'shield') {
+      shieldCharges++;
+      detail = `${shieldCharges} ${shieldCharges === 1 ? 'charge' : 'charges'}`;
+    } else if (id === 'pulse') {
+      // Snapshot only the original targets: fragments survive the single-layer blast.
+      for (const rock of [...asteroids]) {
+        const index = asteroids.indexOf(rock);
+        if (index >= 0) breakAsteroid(index, true);
+      }
+      removeSaucer(true);
+      enemyBullets = [];
+      if (ship) burst(ship.x, ship.y, 70, PICKUP_COLORS.temporary, 3);
+      detail = 'field detonated';
+    } else {
+      effects[id] = Math.min(30, effects[id] + powerup.duration);
+      detail = `${Math.ceil(effects[id])} seconds`;
+    }
+    notifyPickup(`${powerup.name} · ${detail}`, PICKUP_COLORS[powerup.kind]);
+    sound('bonus');
+  }
+
+  function updatePowerups(dt) {
+    pickupToast.ttl = Math.max(0, pickupToast.ttl - dt);
+    const wasGlued = effects.glue > 0;
+    for (const id of Object.keys(effects)) effects[id] = Math.max(0, effects[id] - dt);
+    if (wasGlued && effects.glue === 0) {
+      for (const rock of asteroids) {
+        if (rock.freeVelocity) { rock.vx = rock.freeVelocity.vx; rock.vy = rock.freeVelocity.vy; }
+        rock.freeVelocity = null;
+        rock.cluster = null;
+      }
+    }
+    // Lost ships never spend the next scheduled drop while the player cannot collect it.
+    if (ship) {
+      waveAge += dt;
+      while (pickupSchedule.length && (waveAge >= pickupSchedule[0].time || waveBreaks / waveTargetBreaks >= pickupSchedule[0].progress)) {
+        pickupSchedule.shift();
+        spawnPickup();
+        dropsSpawned++;
+      }
+    }
+    for (let i = pickups.length - 1; i >= 0; i--) {
+      const pickup = pickups[i];
+      pickup.ttl -= dt;
+      if (pickup.ttl <= 0) { pickups.splice(i, 1); continue; }
+      move(pickup, dt);
+      if (!ship) continue;
+      const delta = wrappedDelta(pickup, ship);
+      const distance = Math.hypot(delta.x, delta.y);
+      if (upgrades.magnet && distance < 100 + upgrades.magnet * 50 && distance > 0) {
+        const pull = Math.min(distance, (85 + upgrades.magnet * 35) * dt);
+        pickup.x = wrap(pickup.x + delta.x / distance * pull, WIDTH);
+        pickup.y = wrap(pickup.y + delta.y / distance * pull, HEIGHT);
+      }
+      if (collides(pickup, ship, pickup.radius + ship.radius + upgrades.magnet * 4)) {
+        pickups.splice(i, 1);
+        collectPowerup(pickup.id);
+      }
+    }
+  }
+
+  function bondAsteroids() {
+    if (effects.glue <= 0) return;
+    for (let i = 0; i < asteroids.length; i++) {
+      const a = asteroids[i];
+      if (a.bondGrace > 0) continue;
+      for (let j = i + 1; j < asteroids.length; j++) {
+        const b = asteroids[j];
+        if (b.bondGrace > 0 || (a.cluster && a.cluster === b.cluster) || !collides(a, b, (a.radius + b.radius) * 0.87)) continue;
+        const members = asteroids.filter((rock) => rock === a || rock === b || (a.cluster && rock.cluster === a.cluster) || (b.cluster && rock.cluster === b.cluster));
+        const mass = members.reduce((total, rock) => total + rock.radius ** 2, 0);
+        const vx = members.reduce((total, rock) => total + rock.vx * rock.radius ** 2, 0) / mass;
+        const vy = members.reduce((total, rock) => total + rock.vy * rock.radius ** 2, 0) / mass;
+        const cluster = {};
+        for (const rock of members) {
+          rock.freeVelocity ||= { vx: rock.vx, vy: rock.vy };
+          rock.cluster = cluster; rock.vx = vx; rock.vy = vy;
+        }
+      }
+    }
+  }
+
+  function wingmen() {
+    if (!ship) return [];
+    const forward = { x: Math.cos(ship.angle), y: Math.sin(ship.angle) };
+    return Array.from({ length: upgrades.wingman }, (_, i) => {
+      const rank = Math.floor(i / 2) + 1;
+      const side = i % 2 === 0 ? -1 : 1;
+      return {
+        x: wrap(ship.x - forward.x * 29 * rank - forward.y * side * 30 * rank, WIDTH),
+        y: wrap(ship.y - forward.y * 29 * rank + forward.x * side * 30 * rank, HEIGHT),
+        angle: ship.angle
+      };
+    });
+  }
+
+  function updatePowerupHUD() {
+    const signature = JSON.stringify(upgrades) + JSON.stringify(Object.fromEntries(Object.entries(effects).map(([id, value]) => [id, Math.ceil(value)]))) + shieldCharges + '|' + dropsSpawned;
+    if (signature === powerupHUDCache) return;
+    powerupHUDCache = signature;
+    for (const [element, permanent] of [[ui.upgrades, true], [ui.effects, false]]) {
+      if (!element) continue;
+      element.replaceChildren();
+      const entries = permanent ? Object.entries(upgrades).filter(([, value]) => value > 0) : [...Object.entries(effects).filter(([, value]) => value > 0), ...(shieldCharges > 0 ? [['shield', shieldCharges]] : [])];
+      for (const [id, value] of entries) {
+        const chip = document.createElement('span');
+        chip.className = permanent ? 'upgrade-chip' : 'effect-chip';
+        chip.title = POWERUPS[id].description;
+        const label = document.createElement('span');
+        label.textContent = `${POWERUPS[id].name} ${permanent || id === 'shield' ? `×${value}` : `${Math.ceil(value)}s`}`;
+        chip.append(powerupIcon(id), label);
+        element.appendChild(chip);
+      }
+      if (!entries.length) {
+        const empty = document.createElement('span');
+        empty.className = 'empty-loadout';
+        empty.textContent = permanent ? 'Stock ship' : 'No active effects';
+        element.appendChild(empty);
+      }
+    }
+    setText(ui.drops, `${dropsSpawned} / 2 DROPS`);
+  }
+
   function makeAsteroid(size, x, y, inheritedVelocity) {
     const radius = [0, 15, 29, 52][size];
     const angle = random(0, TAU);
     const speed = random(24, 42) + (3 - size) * 23 + Math.min(wave, 15) * 3;
     return {
-      x, y, size, radius, angle: random(0, TAU), spin: random(-0.45, 0.45),
+      x, y, size, radius, angle: random(0, TAU), spin: random(-0.45, 0.45), cluster: null, bondGrace: inheritedVelocity ? 0.35 : 0,
       vx: Math.cos(angle) * speed + (inheritedVelocity?.vx || 0) * 0.3,
       vy: Math.sin(angle) * speed + (inheritedVelocity?.vy || 0) * 0.3,
       vertices: Array.from({ length: 11 }, () => random(0.72, 1.13))
@@ -172,6 +405,11 @@
       asteroids.push(makeAsteroid(3, x, y));
     }
     waveTimer = 0;
+    waveAge = 0;
+    waveBreaks = 0;
+    waveTargetBreaks = count * 7;
+    dropsSpawned = 0;
+    pickupSchedule = [{ time: random(3, 6), progress: 0.25 }, { time: random(12, 18), progress: 0.65 }];
     saucerTimer = random(14, 22);
     announce(`Wave ${wave}. ${count} asteroids incoming.`);
   }
@@ -220,6 +458,7 @@
     waveTimer = 0;
     respawnTimer = 0;
     shake = 0;
+    resetPowerups();
     mode = 'playing';
     spawnShip();
     spawnWave();
@@ -260,7 +499,7 @@
   }
 
   function addScore(points) {
-    score += points;
+    score += points * (effects.bounty > 0 ? 2 : 1);
     if (score > best) {
       best = score;
       saveBest();
@@ -286,7 +525,9 @@
 
   function breakAsteroid(index, awardPoints) {
     const rock = asteroids[index];
+    if (!rock) return;
     asteroids.splice(index, 1);
+    waveBreaks++;
     if (awardPoints) addScore([0, 100, 50, 20][rock.size]);
     if (rock.size > 1) {
       for (let i = 0; i < 2; i++) {
@@ -301,6 +542,14 @@
 
   function destroyShip() {
     if (!ship || ship.invulnerable > 0 || mode !== 'playing') return;
+    if (shieldCharges > 0) {
+      shieldCharges--;
+      ship.invulnerable = 0.7;
+      burst(ship.x, ship.y, 24, PICKUP_COLORS.temporary);
+      notifyPickup(`Shield absorbed a hit · ${shieldCharges} charges left`, PICKUP_COLORS.temporary);
+      sound('warp');
+      return;
+    }
     burst(ship.x, ship.y, 40, ORANGE, 1.6);
     sound('explode');
     shake = 6;
@@ -320,11 +569,19 @@
   }
 
   function fire() {
-    if (!ship || fireCooldown > 0 || bullets.length >= 4) return;
-    const dx = Math.cos(ship.angle);
-    const dy = Math.sin(ship.angle);
-    bullets.push({ x: wrap(ship.x + dx * 19, WIDTH), y: wrap(ship.y + dy * 19, HEIGHT), vx: dx * 560 + ship.vx * 0.65, vy: dy * 560 + ship.vy * 0.65, ttl: 0.95 });
-    fireCooldown = 0.14;
+    if (!ship || fireCooldown > 0 || new Set(bullets.map((bullet) => bullet.volley)).size >= 4 + upgrades.rapid * 2) return;
+    const volley = ++volleySequence;
+    const shoot = (origin, angle, lane = 0, escort = false) => {
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      bullets.push({ x: wrap(origin.x + dx * 19 - dy * lane, WIDTH), y: wrap(origin.y + dy * 19 + dx * lane, HEIGHT), vx: dx * 560 + ship.vx * 0.65, vy: dy * 560 + ship.vy * 0.65, ttl: 0.95, volley, escort });
+    };
+    const angles = [0];
+    for (const degrees of [20, 35, 50].slice(0, upgrades.spread)) angles.push(degrees * Math.PI / 180, -degrees * Math.PI / 180);
+    const lanes = 1 + upgrades.dual;
+    for (const angle of angles) for (let lane = 0; lane < lanes; lane++) shoot(ship, ship.angle + angle, (lane - (lanes - 1) / 2) * 9);
+    for (const escort of wingmen()) shoot(escort, ship.angle, 0, true);
+    fireCooldown = 0.14 / (1 + upgrades.rapid * 0.2);
     sound('shoot');
   }
 
@@ -419,6 +676,7 @@
       respawnTimer -= dt;
       if (respawnTimer <= 0) spawnShip();
     }
+    updatePowerups(dt);
     if (ship) {
       ship.invulnerable = Math.max(0, ship.invulnerable - dt);
       const left = keys.has('ArrowLeft') || keys.has('KeyA');
@@ -442,12 +700,16 @@
       move(ship, dt);
       if (keys.has('Space')) fire();
     }
-    for (const rock of asteroids) {
-      move(rock, dt);
-      rock.angle += rock.spin * dt;
+    if (effects.freeze <= 0) {
+      for (const rock of asteroids) {
+        move(rock, dt);
+        if (!rock.cluster) rock.angle += rock.spin * dt;
+        rock.bondGrace = Math.max(0, rock.bondGrace - dt);
+      }
+      bondAsteroids();
+      updateSaucer(dt);
     }
-    updateSaucer(dt);
-    for (const bullet of [...bullets, ...enemyBullets]) {
+    for (const bullet of [...bullets, ...(effects.freeze > 0 ? [] : enemyBullets)]) {
       move(bullet, dt);
       bullet.ttl -= dt;
     }
@@ -496,6 +758,7 @@
   }
 
   function updateHUD() {
+    updatePowerupHUD();
     const status = mode === 'ready' ? 'STANDBY' : mode === 'paused' ? 'PAUSED' : mode === 'gameover' ? 'GAME OVER' : !ship ? 'SHIP LOST' : waveTimer > 0 ? 'FIELD CLEAR' : 'IN FLIGHT';
     const warpText = warpCooldown > 0 ? `${warpCooldown.toFixed(1)}s` : 'READY';
     const signature = `${score}|${best}|${wave}|${lives}|${status}|${warpText}`;
@@ -527,7 +790,7 @@
   function drawRock(rock) {
     wrappedDraw(rock, rock.radius * 1.2, () => {
       ctx.rotate(rock.angle);
-      ctx.strokeStyle = mode === 'ready' ? '#777e7a' : '#b8beb4';
+      ctx.strokeStyle = mode === 'ready' ? '#777e7a' : effects.freeze > 0 ? '#9cdcff' : rock.cluster ? '#d0a3ff' : '#b8beb4';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       rock.vertices.forEach((length, i) => {
@@ -538,6 +801,77 @@
       });
       ctx.closePath();
       ctx.stroke();
+    });
+  }
+
+  const pickupPaths = {};
+
+  function drawPickups() {
+    for (const pickup of pickups) {
+      const powerup = POWERUPS[pickup.id];
+      const color = PICKUP_COLORS[powerup.kind];
+      wrappedDraw(pickup, 45, () => {
+        ctx.globalAlpha = pickup.ttl < 2 && !reducedMotion.matches ? 0.6 + Math.sin(elapsed * 14) * 0.3 : 1;
+        ctx.fillStyle = '#0b1516';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(0, 0, 20, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 24, -Math.PI / 2, -Math.PI / 2 + TAU * pickup.ttl / 10); ctx.stroke();
+        ctx.save();
+        ctx.translate(-12, -12);
+        pickupPaths[pickup.id] ||= new Path2D(powerup.path);
+        ctx.stroke(pickupPaths[pickup.id]);
+        ctx.restore();
+        ctx.fillStyle = color;
+        ctx.font = '10px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(powerup.name.toUpperCase(), 0, 39);
+        ctx.globalAlpha = 1;
+      });
+    }
+  }
+
+  function drawGlueBonds() {
+    if (effects.glue <= 0) return;
+    ctx.strokeStyle = '#d0a3ff88';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([3, 4]);
+    for (let i = 0; i < asteroids.length; i++) {
+      const a = asteroids[i];
+      if (!a.cluster) continue;
+      for (const b of asteroids.slice(i + 1)) {
+        if (a.cluster !== b.cluster || !collides(a, b, a.radius + b.radius + 8)) continue;
+        const delta = wrappedDelta(a, b);
+        wrappedDraw(a, Math.max(Math.abs(delta.x), Math.abs(delta.y)) + 2, () => {
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(delta.x, delta.y); ctx.stroke();
+        });
+      }
+    }
+    ctx.setLineDash([]);
+  }
+
+  function drawWingmen() {
+    for (const escort of wingmen()) {
+      wrappedDraw(escort, 18, () => {
+        ctx.rotate(escort.angle);
+        ctx.strokeStyle = PICKUP_COLORS.permanent;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(-9, -8);
+        ctx.lineTo(-5, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.stroke();
+      });
+    }
+  }
+
+  function drawShield() {
+    if (!ship || shieldCharges <= 0) return;
+    wrappedDraw(ship, 33, () => {
+      ctx.strokeStyle = '#d0a3ff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(0, 0, 30, 0, TAU); ctx.stroke();
+      ctx.fillStyle = '#d0a3ff';
+      ctx.textAlign = 'center'; ctx.font = '10px monospace';
+      ctx.fillText(String(shieldCharges), 0, 44);
     });
   }
 
@@ -601,6 +935,10 @@
     ctx.clip();
     ctx.fillStyle = '#0b100e';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    if (mode === 'playing' && effects.freeze > 0) {
+      ctx.fillStyle = '#4279ad16';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
     // Make the wrapping edges visible when the viewport needs letterboxing.
     ctx.strokeStyle = '#26312a';
     ctx.lineWidth = 1;
@@ -618,12 +956,21 @@
     }
     ctx.save();
     if (shake > 0 && !reducedMotion.matches && mode === 'playing') ctx.translate(random(-shake, shake), random(-shake, shake));
+    drawGlueBonds();
     asteroids.forEach(drawRock);
     drawSaucer();
+    drawPickups();
+    drawWingmen();
     drawShip();
+    drawShield();
     for (const bullet of bullets) {
-      ctx.fillStyle = WHITE;
-      ctx.beginPath(); ctx.arc(bullet.x, bullet.y, 2, 0, TAU); ctx.fill();
+      ctx.strokeStyle = bullet.escort ? PICKUP_COLORS.permanent : WHITE;
+      ctx.lineWidth = 2;
+      const speed = Math.hypot(bullet.vx, bullet.vy) || 1;
+      wrappedDraw(bullet, 8, () => {
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.lineTo(-bullet.vx / speed * 8, -bullet.vy / speed * 8); ctx.stroke();
+      });
     }
     for (const bullet of enemyBullets) {
       ctx.fillStyle = ORANGE;
@@ -640,6 +987,14 @@
     }
     ctx.globalAlpha = 1;
     ctx.restore();
+    if (mode === 'playing' && pickupToast.ttl > 0) {
+      ctx.textAlign = 'center';
+      ctx.font = '13px monospace';
+      ctx.fillStyle = '#0b100edb';
+      ctx.fillRect(WIDTH / 2 - 240, 16, 480, 32);
+      ctx.fillStyle = pickupToast.color;
+      ctx.fillText(pickupToast.text, WIDTH / 2, 37);
+    }
     if (mode === 'playing' && waveTimer > 0) {
       ctx.textAlign = 'center';
       ctx.fillStyle = WHITE;
@@ -732,6 +1087,7 @@
   ui.sound?.setAttribute('aria-pressed', 'true');
   setText(ui.sound, 'Sound on');
   makeAttractField();
+  buildPowerupCatalog();
   updateHUD();
   resize();
   requestAnimationFrame(frame);

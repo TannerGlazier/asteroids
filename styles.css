@@ -94,3 +94,107 @@ kbd{font-family:var(--mono);font-size:14px;font-weight:400;min-width:30px;height
 @media(max-width:700px){.page{width:calc(100% - 28px)}.masthead{height:77px}.brand{font-size:11px}.brand svg{width:30px;height:30px}.brand-second{font-size:8px}.edition{display:none}.connection{font-size:8px;letter-spacing:.6px}.intro{gap:15px;padding:29px 0 25px}.intro-note{display:none}h1{font-size:clamp(43px,11.5vw,76px);letter-spacing:-3px}.eyebrow{font-size:8px;letter-spacing:1.3px}.game-hud{padding:15px}.score-group,.mission-group{gap:22px}.stat-label{font-size:7px;letter-spacing:1px}.score-number{font-size:21px}.best-number,.small-number,.lives-display{font-size:17px}.lives-display svg{width:14px;height:17px}.playfield{min-height:330px}#game-canvas{height:330px;object-fit:contain}.launch-emblem{width:42px;height:42px;margin-bottom:12px}.overlay-content{padding:15px}.overlay-content h2{font-size:33px;max-width:290px;letter-spacing:-1px}.overlay-content .eyebrow{font-size:8px;margin-bottom:12px}#overlay-description{font-size:11px;margin:12px 0 18px}.launch-button{padding:12px 21px;min-width:175px}.enter-hint{margin-top:11px}.field-coordinate{font-size:6px;bottom:10px}.coordinate-left{left:12px}.coordinate-right{right:12px}.game-toolbar{padding:9px 12px;flex-wrap:wrap;gap:8px}.flight-status{font-size:7px;gap:6px}.warp-status{font-size:7px}.game-actions{margin-left:auto;gap:16px}.game-actions button{font-size:8px}.controls-grid{grid-template-columns:repeat(2,1fr);gap:23px 16px}.control{gap:9px}.control p{font-size:8px}.manual-heading>span{font-size:6px}.manual-heading h2{font-size:9px}.mission-notes{flex-direction:column;gap:7px}.site-footer{margin-top:28px;gap:10px;font-size:7px}.site-footer p{order:3;width:100%}.site-footer a{margin-left:0}.game-shell:fullscreen{padding:0}.game-shell:fullscreen .playfield{min-height:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media(max-height:720px) and (min-width:701px){.launch-emblem{display:none}.overlay-content h2{font-size:40px}.overlay-content .eyebrow{margin-bottom:12px}#overlay-description{margin:12px 0 18px}.overlay-content{padding:12px}.enter-hint{margin-top:10px}}
+
+/* The loadout stays visible during play; the guide shares icons with pickups. */
+.powerup-rack {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px 24px;
+  padding: 17px 22px 13px;
+  border-top: 1px solid var(--line);
+  background: #111813;
+  font-family: var(--mono);
+}
+.loadout-group { min-width: 0; }
+.rack-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  font-size: 8px;
+  letter-spacing: 1px;
+  color: #c3cec0;
+}
+.rack-label > span { color: #7c8b78; font-size: 7px; }
+.chip-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 24px; }
+.empty-loadout, .powerup-empty { font-size: 9px; line-height: 1.6; color: #899783; }
+.upgrade-chip, .effect-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #34534b;
+  border-radius: 3px;
+  padding: 5px 7px;
+  background: #162722;
+  color: #9aebce;
+  font-size: 9px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.effect-chip { color: #d8b6fa; background: #221d2b; border-color: #51405f; }
+.upgrade-chip svg, .effect-chip svg { width: 16px; height: 16px; flex-shrink: 0; }
+.upgrade-chip svg, .effect-chip svg, .powerup-card > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pickup-message {
+  grid-column: 1 / -1;
+  min-height: 14px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid #253126;
+  color: #aabda0;
+  font-size: 9px;
+  line-height: 1.6;
+}
+.powerup-manual { margin-top: 29px; padding-top: 24px; border-top: 1px solid var(--line); }
+.powerup-manual .manual-heading { margin-bottom: 12px; }
+.powerup-intro { margin: 0 0 18px; color: #a7b29f; font-size: 12px; line-height: 1.7; }
+.powerup-guide { border: 1px solid #34402f; border-radius: 4px; background: #141a13; }
+.powerup-guide summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 20px;
+  cursor: pointer;
+  list-style: none;
+  color: #d8e0cf;
+  font-size: 12px;
+}
+.powerup-guide summary::-webkit-details-marker { display: none; }
+.powerup-guide summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.guide-hint { font-family: var(--mono); font-size: 8px; letter-spacing: 1px; color: #92a486; }
+.guide-hint > span { display: inline-block; margin-left: 12px; font-size: 17px; color: var(--accent); }
+.powerup-guide[open] .guide-hint > span { transform: rotate(45deg); }
+.powerup-rules { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 0 20px 20px; }
+.powerup-rules p { margin: 0; color: #97a88c; font-size: 11px; line-height: 1.8; }
+.powerup-rules strong { color: #c6d4bb; font-weight: 500; }
+.category-dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; }
+.permanent-dot { background: #85eac9; }
+.temporary-dot { background: #d0a2fa; }
+.powerup-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #303c2b; border-top: 1px solid #303c2b; }
+.powerup-card { position: relative; padding: 18px 20px 18px 69px; background: #141a13; min-height: 116px; }
+.powerup-card > svg { position: absolute; left: 20px; top: 20px; width: 31px; height: 31px; color: #85eac9; }
+.powerup-card.temporary > svg { color: #d0a2fa; }
+.powerup-card h3 { font-size: 12px; font-weight: 500; margin: 0 0 8px; color: #d4e0cb; }
+.powerup-card p { font-size: 11px; line-height: 1.7; margin: 0; color: #99aa8e; }
+.powerup-kind { display: inline-block; font-family: var(--mono); font-size: 7px; letter-spacing: .8px; color: #849b79; margin-bottom: 6px; }
+.game-shell:fullscreen { padding: 0 max(0px, calc((100vw - (100vh - 265px) * 1000 / 620) / 2)); }
+.game-shell:fullscreen .powerup-rack { flex-shrink: 0; max-height: 24vh; overflow-y: auto; }
+@media (max-width: 700px) {
+  .powerup-rack { padding: 14px 12px 12px; gap: 12px; grid-template-columns: 1fr; }
+  .pickup-message { font-size: 8px; }
+  .powerup-rules, .powerup-catalog { grid-template-columns: 1fr; }
+  .powerup-rules { gap: 12px; padding: 0 15px 17px; }
+  .powerup-guide summary { padding: 15px; }
+  .guide-hint { font-size: 0; }
+  .guide-hint > span { font-size: 17px; }
+  .powerup-intro { font-size: 11px; }
+  .powerup-card { padding: 16px 16px 16px 60px; min-height: 100px; }
+  .powerup-card > svg { left: 16px; top: 18px; width: 28px; height: 28px; }
+  .game-shell:fullscreen { padding: 0; }
+}
