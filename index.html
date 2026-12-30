@@ -53,6 +53,17 @@
           <div class="flight-status"><span class="status-dot"></span><span id="status-value">AWAITING PILOT</span><span class="toolbar-divider">/</span><span class="warp-status">HYPERSPACE <span id="warp-value">READY</span></span></div>
           <div class="game-actions"><button id="pause-button" type="button" title="Pause or resume (P)">Pause</button><button id="sound-button" type="button" aria-pressed="true" title="Toggle sound effects (M)">Sound on</button><button id="fullscreen-button" type="button" title="Toggle fullscreen">Fullscreen</button></div>
         </div>
+        <div class="powerup-rack" aria-label="Collected powerups">
+          <div class="loadout-group">
+            <span class="rack-label">SHIP UPGRADES <span>THIS RUN</span></span>
+            <div id="upgrade-list" class="chip-list"><span class="empty-loadout">Standard issue. Collect cyan pickups to upgrade.</span></div>
+          </div>
+          <div class="loadout-group">
+            <span class="rack-label">ACTIVE EFFECTS <span id="drops-value">0 / 2 DROPS</span></span>
+            <div id="effect-list" class="chip-list"><span class="empty-loadout">Collect a field effect to turn the tide.</span></div>
+          </div>
+          <p id="pickup-message" class="pickup-message" role="status" aria-live="polite" aria-atomic="true">Fly over a pickup to collect it. Each one disappears after 10 seconds.</p>
+        </div>
       </section>
       <p class="sr-only" id="game-announcement" role="status" aria-live="polite" aria-atomic="true"></p>
       <noscript><p class="noscript-note">Enable JavaScript in your browser to play Asteroids.</p></noscript>
@@ -67,6 +78,16 @@
           <div class="control"><div class="keys"><kbd>P</kbd></div><div><h3>Pause</h3><p>Or Esc · take a breath</p></div></div>
         </div>
         <div class="mission-notes"><p><span class="note-mark">↗</span> Break big rocks into small problems. Clear the field to advance.</p><p>3 ships <span>·</span> Extra ship every 10,000 points <span>·</span> Edges wrap</p></div>
+      </section>
+
+      <section class="powerup-manual" aria-labelledby="powerup-heading">
+        <div class="manual-heading"><h2 id="powerup-heading">SALVAGE &amp; SURVIVE</h2><span>10 PICKUPS / BUILD YOUR LOADOUT</span></div>
+        <p class="powerup-intro">Two random drops each wave. Fly over their icons to collect them before the 10-second ring runs out.</p>
+        <details class="powerup-guide">
+          <summary><span>Powerup field guide</span><span class="guide-hint">ICONS, EFFECTS &amp; STACKING <span aria-hidden="true">+</span></span></summary>
+          <div class="powerup-rules"><p><span class="category-dot permanent-dot"></span><strong>Ship upgrades</strong> stay through every wave and lost ship. Copies stack; maxed upgrades stop dropping. A new run resets everything.</p><p><span class="category-dot temporary-dot"></span><strong>Field effects</strong> activate on collection. Timers stack up to 30 seconds; each shield pickup adds one hit of protection. Shockwaves fire immediately.</p></div>
+          <div id="powerup-catalog" class="powerup-catalog"></div>
+        </details>
       </section>
     </main>
 
